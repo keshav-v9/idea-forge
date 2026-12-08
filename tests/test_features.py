@@ -104,3 +104,70 @@ def test_run_dirs_never_collide(tmp_path):
     first = new_run_dir("same", tmp_path)
     first.mkdir()
     assert new_run_dir("same", tmp_path) != first
+
+
+def make_pdf(path: Path, lines: list[str]) -> Path:
+    """Minimal one-page PDF with real extractable text (no extra dependencies)."""
+    text = " ".join(f"({line}) Tj T*" for line in lines)
+    stream = f"BT /F1 12 Tf 14 TL 72 720 Td {text} ET".encode()
+    objs = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>",
+        b"<< /Length %d >>\nstream\n" % len(stream) + stream + b"\nendstream",
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    ]
+    out, offsets = bytearray(b"%PDF-1.4\n"), []
+    for n, body in enumerate(objs, 1):
+        offsets.append(len(out))
+        out += b"%d 0 obj\n" % n + body + b"\nendobj\n"
+    xref = len(out)
+    out += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objs) + 1)
+    out += b"".join(b"%010d 00000 n \n" % o for o in offsets)
+    out += b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (len(objs) + 1, xref)
+    path.write_bytes(bytes(out))
+    return path
+
+
+def test_proposal_pdf_to_verdict(tmp_path):
+    pytest.importorskip("pypdf")
+    from ideaforge.proposal import pdf_text, session_from_proposal
+
+    pdf = make_pdf(tmp_path / "dog-walking.pdf", ["Dog Walking Marketplace", "Customers: busy pet owners."])
+    text = pdf_text(pdf)
+    assert "Dog Walking Marketplace" in text
+
+    async def go():
+        llm, cfg = MockLLM(), settings()
+        s = await session_from_proposal(llm, cfg, text, "", pdf.name)
+        await run_council(llm, cfg, s)
+        return s
+
+    s = asyncio.run(go())
+    assert s.picks == [1] and s.proposal == "dog-walking.pdf"
+    assert s.ideas[0].title == "Dog Walking Marketplace"
+    assert "busy pet owners" in s.ideas[0].brief  # the council sees the full proposal
+    assert s.council["1"]["chairman"]["verdict"] and s.overall
+    with pytest.raises(RuntimeError):
+        pdf_text(b"not a pdf")
+
+
+def test_proposal_cli(tmp_path, capsys):
+    pytest.importorskip("pypdf")
+    from ideaforge.cli import main
+
+    pdf = make_pdf(tmp_path / "p.pdf", ["Tutor CRM", "For private tutors."])
+    assert main(["proposal", str(pdf), "--mock", "--out", str(tmp_path / "runs")]) == 0
+    assert list((tmp_path / "runs").glob("*/report.md"))
+    assert "Tutor CRM" in capsys.readouterr().out
+
+
+def test_streamlit_proposal(tmp_path, monkeypatch):
+    testing = pytest.importorskip("streamlit.testing.v1")
+    pytest.importorskip("pypdf")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("OPENROUTER_API_KEY", "")
+    app = testing.AppTest.from_file(APP, default_timeout=30).run()
+    app.radio[0].set_value("Evaluate my proposal (PDF)").run()
+    assert not app.exception
+    assert any(b.label == "Ask the council" for b in app.button)

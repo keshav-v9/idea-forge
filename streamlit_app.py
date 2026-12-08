@@ -15,6 +15,7 @@ from ideaforge.council import ranked_ideas, run_council
 from ideaforge.llm import LLM, OpenRouterClient
 from ideaforge.methods import GENERATION_METHODS
 from ideaforge.mock import MockLLM
+from ideaforge.proposal import pdf_text, session_from_proposal
 from ideaforge.report import render
 from ideaforge.session import Session
 from ideaforge.storage import RecordingLLM, list_runs, load_profile, new_run_dir, run_label, save_profile
@@ -86,6 +87,48 @@ def show_profile_form() -> None:
     ss.out_dir = new_run_dir(session.ideas[0].title)
     session.mock = ss.mock
     session.save(ss.out_dir)
+    ss.session, ss.previous = session, None
+    st.rerun()
+
+
+def show_proposal_form() -> None:
+    st.header("Upload a proposal")
+    st.caption("The council reads the whole proposal and rules on whether you should do it.")
+    with st.form("proposal"):
+        upload = st.file_uploader("Proposal (PDF)", type=["pdf"])
+        saved = load_profile(len(PROFILE_QUESTIONS))
+        context = st.text_area(
+            "About you (optional, helps judge founder fit)",
+            value="\n\n".join(f"{q}:\n{a}" for (q, _), a in zip(PROFILE_QUESTIONS, saved) if a.strip()),
+        )
+        angle_keys = st.multiselect(
+            "Specialist angles", list(ANGLES), default=list(ANGLES), format_func=lambda k: ANGLES[k][0]
+        )
+        submitted = st.form_submit_button("Ask the council", type="primary")
+    if not submitted:
+        return
+    if upload is None:
+        st.error("Upload a PDF first.")
+        return
+
+    async def judge() -> Session:
+        llm = client()
+        session = await session_from_proposal(llm, settings, pdf_text(upload.getvalue()), context, upload.name)
+        session.mock = ss.mock
+        ss.out_dir = new_run_dir(session.ideas[0].title)
+        session.save(ss.out_dir)
+        await run_council(llm, settings, session, angle_keys)
+        return session
+
+    try:
+        with st.spinner("The council is reading your proposal. This can take several minutes..."):
+            session = asyncio.run(judge())
+    except RuntimeError as e:
+        st.error(str(e))
+        return
+    session.save(ss.out_dir)
+    (ss.out_dir / "report.md").write_text(render(session))
+    clear_picks()
     ss.session, ss.previous = session, None
     st.rerun()
 
@@ -166,8 +209,13 @@ def show_ideas(session: Session) -> None:
 
 
 def show_report(session: Session) -> None:
-    st.header("Council report")
     ranked = ranked_ideas(session)
+    if session.proposal:
+        st.header(f"Should you do it? {session.proposal}".replace("$", "\\$"))
+        ch = ranked[0][1].get("chairman") or {} if ranked else {}
+        st.metric("Council verdict", f"{fmt(ch.get('verdict'))}", f"score {fmt(ch.get('score'))}/10", delta_color="off")
+    else:
+        st.header("Council report")
     st.dataframe(
         [
             {
@@ -181,7 +229,7 @@ def show_report(session: Session) -> None:
         hide_index=True,
     )
     if session.overall:
-        st.subheader("Overall recommendation")
+        st.subheader("Should you do it?" if session.proposal else "Overall recommendation")
         md(session.overall)
 
     for idea, res in ranked:
@@ -250,7 +298,13 @@ if ss.mock:
     st.warning("Mock mode: these are canned ideas and fake scores, not based on your profile.")
 
 if ss.session is None:
-    show_profile_form()
+    mode = st.radio(
+        "What do you want to do?",
+        ["Brainstorm new ideas", "Evaluate my proposal (PDF)"],
+        horizontal=True,
+        key="mode",
+    )
+    show_proposal_form() if mode.startswith("Evaluate") else show_profile_form()
 elif ss.session.council:
     show_report(ss.session)
 else:

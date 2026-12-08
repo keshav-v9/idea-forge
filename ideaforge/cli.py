@@ -13,6 +13,7 @@ from .council import run_council
 from .llm import LLM, OpenRouterClient, list_available_models
 from .methods import GENERATION_METHODS
 from .mock import MockLLM
+from .proposal import pdf_text, session_from_proposal
 from .report import render
 from .session import Session
 from .storage import RecordingLLM, new_run_dir
@@ -131,6 +132,22 @@ async def cmd_council(args) -> int:
     return 0
 
 
+async def cmd_proposal(args) -> int:
+    settings = Settings.from_env()
+    llm = _client(settings, args.mock)
+    profile = Path(args.profile).read_text().strip() if args.profile else ""
+    pdf = Path(args.pdf)
+    print(f"Reading {pdf.name}...")
+    session = await session_from_proposal(llm, settings, pdf_text(pdf), profile, pdf.name)
+    session.mock = args.mock
+    out_dir = new_run_dir(session.ideas[0].title, args.out)
+    session.save(out_dir)
+    print(f"Proposal: {session.ideas[0].title}\n  {session.ideas[0].pitch}")
+    report = await _council_and_report(llm, settings, session, out_dir)
+    print(f"\nDone. Report: {report}\n\n{session.overall}")
+    return 0
+
+
 async def cmd_check(args) -> int:
     settings = Settings.from_env()
     print("API key:", "set" if settings.api_key else "MISSING (add OPENROUTER_API_KEY to .env)")
@@ -186,6 +203,13 @@ def build_parser() -> argparse.ArgumentParser:
     common(c)
     c.add_argument("session", help="run directory containing session.json")
     c.set_defaults(fn=cmd_council)
+
+    pr = sub.add_parser("proposal", help="have the council rule on whether to pursue a proposal PDF")
+    pr.add_argument("pdf", help="path to the proposal PDF")
+    pr.add_argument("--mock", action="store_true", help="use a fake model; no API calls or key needed")
+    pr.add_argument("--profile", help="optional text file about you, used to judge founder fit")
+    pr.add_argument("--out", default="runs")
+    pr.set_defaults(fn=cmd_proposal)
 
     k = sub.add_parser("check", help="verify API key and that configured model IDs exist")
     k.set_defaults(fn=cmd_check)

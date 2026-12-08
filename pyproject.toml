@@ -7,7 +7,8 @@ dependencies = []
 
 [project.optional-dependencies]
 dev = ["pytest"]
-ui = ["streamlit"]
+ui = ["streamlit", "pypdf"]
+pdf = ["pypdf"]
 
 [project.scripts]
 ideaforge = "ideaforge.cli:main"

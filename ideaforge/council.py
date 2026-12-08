@@ -222,6 +222,19 @@ async def overall_recommendation(llm: LLM, settings: Settings, session: Session)
             f"angle scores {({a['name']: a['score'] for a in res.get('angles', [])})}\n"
             f"  Ruling excerpt: {(ch.get('text') or '')[:600]}"
         )
+    if session.proposal:
+        prompt = f"""You chair a startup review panel that has ruled on a proposal the founder brought to you.
+
+FOUNDER PROFILE
+{session.profile}
+
+RULING
+{chr(10).join(lines)}
+
+In Markdown, no more than 200 words, answer the founder's question: should I do this? Start with a bold
+**Yes**, **Not yet**, or **No**, then the two or three reasons that decide it, what must be true before going
+ahead, and the one concrete thing to do this week."""
+        return (await llm.complete(settings.chairman, prompt, task="overall")) or ""
     prompt = f"""You chair a startup review panel that has ruled on several ideas for one founder.
 
 FOUNDER PROFILE

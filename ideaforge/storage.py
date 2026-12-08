@@ -33,6 +33,7 @@ def run_label(path: Path) -> str:
     except (ValueError, TypeError, OSError):
         return f"{path.name} (unreadable)"
     stage = "report" if session.council else f"{len(session.ideas)} ideas"
+    stage = f"proposal {stage}" if session.proposal else stage
     title = session.ideas[0].title if session.ideas else path.name
     return f"{when} - {title} ({'mock ' if session.mock else ''}{stage})"
 

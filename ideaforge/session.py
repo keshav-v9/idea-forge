@@ -27,6 +27,7 @@ class Session:
     overall: str = ""
     feedback: list[str] = field(default_factory=list)  # revision requests, oldest first
     mock: bool = False
+    proposal: str = ""  # filename, when the session reviews an uploaded proposal instead of brainstormed ideas
 
     def idea(self, idea_id: int) -> Idea:
         return next(i for i in self.ideas if i.id == idea_id)

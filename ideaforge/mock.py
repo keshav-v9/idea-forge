@@ -44,6 +44,10 @@ class MockLLM:
             return json.dumps(ideas)
         if task.startswith("angle:"):
             return f"Mock {task.split(':', 1)[1]} analysis.\nANGLE SCORE: {3 + _h(task, prompt) % 6}"
+        if task == "proposal":
+            body = prompt.split("PROPOSAL\n", 1)[1]
+            first = next((line.strip() for line in body.splitlines() if line.strip()), "Proposal")
+            return json.dumps({"title": first[:60], "pitch": f"{first}.", "description": "Mock summary of the proposal.", "customer": "small teams", "problem": "busywork"})
         if task == "refine":
             return "## Customer and problem\nMock brief.\n## Riskiest assumptions\nCustomers will pay."
         if task == "council_s1":

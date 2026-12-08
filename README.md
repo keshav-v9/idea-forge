@@ -8,7 +8,7 @@ Find a startup idea, then try to kill it before you spend three months on it.
 4. **Council.** Several different LLMs independently assess each brief (with instructions to be skeptical), anonymously critique each other, and a chairman model writes a ruling with a GO / MAYBE / NO-GO verdict, the top reasons it could fail, and the cheapest test to run.
 5. **Report.** Everything lands in `runs/<timestamp>-<name>/report.md` (plus `session.json` so you can re-run the council later).
 
-Python 3.10+, standard library only. One API key (OpenRouter) covers every model.
+Python 3.10+, standard library only (PDF proposals need `pypdf`). One API key (OpenRouter) covers every model.
 
 ## Setup
 
@@ -31,6 +31,17 @@ python -m ideaforge run --mock               # no key, no cost: fake model, to s
 python -m ideaforge brainstorm               # only stage 1; saves a session
 python -m ideaforge council runs/<dir> --pick 2,5   # run (or re-run) the council on other ideas from a saved session
 ```
+
+### Already have a proposal?
+
+Skip brainstorming and ask the council whether to pursue it. In the web UI pick **Evaluate my proposal (PDF)**; from the terminal:
+
+```bash
+pip install -e ".[pdf]"
+python -m ideaforge proposal my-proposal.pdf                  # optional: --profile me.txt for founder fit
+```
+
+The council and all specialists read the full proposal text (up to ~60k characters) and the chairman answers **Yes / Not yet / No** with reasons. PDFs need selectable text, so scanned images won't work.
 
 Tips for good output:
 - Be specific in your profile. "CS + econ student who works on low-latency trading systems and hates manual reporting" beats "I like tech".
